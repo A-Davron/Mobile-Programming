@@ -16,7 +16,7 @@ class Dimensions {
 }
 
 class Product {
-  const Product({ required this.id, required this.title, required this.price, required this.rating, required this.tags, required this.thumbnail, required this.dimensions, required this.reviews, this.brand });
+  const Product({ required this.id, required this.title, required this.price, required this.rating, required this.tags, required this.thumbnail, required this.dimensions, required this.reviews, this.brand, this.description = '', this.images = const [] });
 
   final int id;
   final String title;
@@ -27,6 +27,8 @@ class Product {
   final String thumbnail;
   final Dimensions dimensions;
   final List<Review> reviews;
+  final String description;
+  final List<String> images;
 
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         id: json['id'] as int,
@@ -42,5 +44,7 @@ class Product {
         reviews: (json['reviews'] as List? ?? const [])
             .map((e) => Review.fromJson(e as Map<String, dynamic>))
             .toList(),
+        description: json['description'] as String? ?? '',
+        images: (json['images'] as List?)?.cast<String>() ?? const [],
       );
 }
