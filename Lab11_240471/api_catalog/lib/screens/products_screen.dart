@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../cubit/products_cubit.dart';
 import 'details_screen.dart';
+import 'search_screen.dart';
 import 'widgets/message_view.dart';
 import 'widgets/product_tile.dart';
 
@@ -12,7 +13,18 @@ class ProductsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Products')),
+      appBar: AppBar(
+        title: const Text('Products'),
+        actions: [
+          IconButton(
+            tooltip: 'Search',
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SearchScreen()),
+            ),
+          ),
+        ],
+      ),
       body: BlocConsumer<ProductsCubit, ProductsState>(
         listenWhen: (_, state) => state is ProductsLoaded && state.loadMoreError != null,
         listener: (context, state) => ScaffoldMessenger.of(context).showSnackBar(

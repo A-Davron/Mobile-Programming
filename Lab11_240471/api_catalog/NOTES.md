@@ -93,3 +93,109 @@ To compare by value, override `operator ==` and `hashCode` in every state
 `listEquals` — or extend `Equatable` from the `equatable` package and list the
 fields in `props`. A `const` state with no fields (like `ProductsLoading`) is
 already equal to itself because `const` instances are canonical.
+
+## Part 5 — A Bloc for search
+
+- `lib/bloc/search_event.dart`: `SearchSubmitted(query)`, `SearchCleared`.
+- `lib/bloc/search_state.dart` (T14): five sealed states — `SearchIdle`,
+  `SearchLoading`, `SearchResults(products)`, `SearchEmpty(query)`,
+  `SearchError(message)`.
+- `lib/bloc/search_bloc.dart`: `on<SearchSubmitted>(…, transformer: restartable())`.
+- `lib/screens/search_screen.dart`: a `TextField` in the app bar that adds
+  `SearchSubmitted` on submit, a clear button that adds `SearchCleared`, and one
+  designed view per state (hint for idle, spinner, `ProductTile` list, "No
+  products match …" for empty, message + Retry for error). Opened from the
+  search icon on the Products screen; tapping a result opens the details screen.
+
+### T15 — proving the cancel
+
+`ProductApi.search` takes an optional `delay`, sent as DummyJSON's `delay`
+parameter (checked: `/products/search?q=phone&delay=3000` answers after ~4 s).
+For the demo set `t15SearchDelay` in `lib/bloc/search_bloc.dart` to
+`Duration(seconds: 3)`, search **phone**, then immediately **laptop**, and put it
+back to `null` afterwards.
+
+> **TODO:** record what you saw on the phone.
+
+Expected and proven in `test/search_bloc_test.dart` ("restartable: a slow
+"phone" is cancelled by "laptop""): the spinner stays up, then only the laptop
+results appear (Apple MacBook Pro 14 Inch, Asus Zenbook Pro, Huawei Matebook X
+Pro …). The phone answer still arrives over the network, but its handler was
+cancelled, so its `emit` is ignored and it never replaces the laptop list.
+
+## Checkpoint questions
+
+### 1. Trace one product from the HTTP response to a row on screen.
+
+| Step | Type | File |
+| --- | --- | --- |
+| `_client.get(uri)` returns the response | `http.Response`, body is a JSON `String` | `lib/data/product_api.dart` (`_get`) |
+| Status checked, then `jsonDecode(response.body)` | `Map<String, dynamic>` | `lib/data/product_api.dart` (`_get`) |
+| `ProductPage.fromJson` → `Product.fromJson` for each item | `ProductPage` holding `List<Product>` | `lib/models/product_page.dart`, `lib/models/product.dart` |
+| `getProducts()` returns it to the Cubit | `Future<ProductPage>` | `lib/data/product_api.dart` |
+| `emit(ProductsLoaded(page.products, total: …))` | `ProductsState` (`ProductsLoaded`) | `lib/cubit/products_cubit.dart` |
+| `BlocBuilder` + `switch (state)` picks the list | `List<Product>` | `lib/screens/products_screen.dart` |
+| One `ProductTile(products[i])` | `Product` → `Text('$9.99 · ★ 2.6')`, `Image.network(thumbnail)` | `lib/screens/widgets/product_tile.dart` |
+
+### 2. Which errors can `getProducts` meet, and which state does the user see for each?
+
+Every one becomes an `ApiException`, and the Cubit turns it into
+`ProductsError(message)` — the error view with **Retry** (for `loadMore`, the
+list stays and the message appears as a snack bar instead):
+
+| Error | Message the user sees |
+| --- | --- |
+| No answer within 10 s (`TimeoutException`) | "The server is taking too long to answer. Please try again." |
+| No network / DNS failure (`http.ClientException`) | "No internet connection. Check your network and try again." |
+| Status 404 | "Nothing was found (error 404)." |
+| Status 5xx | "The server has a problem right now (error N). Please try again later." |
+| Other non-200 status | "The server answered with error N." |
+| Body is not JSON, or not a JSON object (`FormatException`) | "The server sent an answer the app cannot read." |
+| JSON with the wrong shape — missing key, wrong type (`TypeError` in `fromJson`) | "The server sent data in an unexpected format." |
+
+### 3. When would you choose a Cubit and when a Bloc?
+
+**Cubit** when the UI calls methods and each call simply produces new states:
+the product list has `load()`, `refresh()` and `loadMore()`, called one at a
+time by buttons; there is nothing to gain from events, and the double-tap case
+is handled with one flag in the state.
+
+**Bloc** when the inputs are a stream of events whose *timing* matters, and you
+want to control how overlapping events are handled. Search is exactly that:
+the user can submit a new query while the old one is still loading, and
+`restartable()` cancels the old handler with one line. Doing the same in a
+Cubit means tracking a request id or a cancel token by hand. A Bloc also gives
+a log of named events (`SearchSubmitted('phone')`), which helps debugging and
+testing.
+
+### 4. What does `restartable()` do, and what would the user see with the default transformer instead?
+
+`restartable()` (from `bloc_concurrency`) cancels the running handler of an
+event type as soon as a new event of that type arrives, and starts the new
+one. The cancelled handler's later `emit` calls are ignored, so an old answer
+can never overwrite a newer one.
+
+The default transformer is `concurrent()`: every event gets its own handler and
+all of them run in parallel. Search "phone" (slow), then "laptop" (fast): the
+user would see the laptop results first, then — when the slow phone answer
+finally arrives — the list would **switch to phone results** while the field
+still says "laptop". Which list is left on screen depends on which answer
+arrives last, not on what the user typed last.
+
+### 5. Why must widgets never call `http.get` or read a `Map` directly? Give two reasons.
+
+1. **Errors and states in one place.** Status codes, timeouts, no network and
+   bad JSON are handled once in `ProductApi`, and loading/data/empty/error once
+   in the Cubit or Bloc. A widget that calls `http.get` has to repeat all of
+   that, and usually forgets a case — which ends in a red error screen or a
+   spinner that never stops. It would also fire the request again on every
+   rebuild.
+2. **Type safety and one place to change.** A `Map` has no types: a typo like
+   `json['prise']` or an `int` where a `double` is expected compiles fine and
+   crashes at run time in the middle of a `build`. With models, the compiler
+   checks every field, and if the server renames a key only `fromJson` changes,
+   not every widget that shows it.
+3. (Bonus) **Testability.** With the API behind a class with an injected
+   `http.Client`, the models, the service and the Cubit/Bloc are all tested
+   without a network or a device — 18 tests here. Logic inside widgets can only
+   be tested with widget tests against a real or faked server.

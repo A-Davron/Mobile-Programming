@@ -37,9 +37,14 @@ class ProductApi {
     return _parse(await _get(uri), Product.fromJson);
   }
 
-  Future<ProductPage> search(String query) async {
+  /// [delay] asks DummyJSON to wait before answering (its `delay` parameter,
+  /// in milliseconds). Only used for T15, to make a slow search on purpose.
+  Future<ProductPage> search(String query, {Duration? delay}) async {
     // Uri.https encodes spaces and symbols in the query for us.
-    final uri = Uri.https(_host, '/products/search', {'q': query});
+    final uri = Uri.https(_host, '/products/search', {
+      'q': query,
+      if (delay != null) 'delay': '${delay.inMilliseconds}',
+    });
     return _parse(await _get(uri), ProductPage.fromJson);
   }
 
