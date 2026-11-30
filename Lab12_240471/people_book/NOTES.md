@@ -60,3 +60,24 @@ reports as an `ApiException`.
   a type or drops a field. Unused keys can change without breaking the app.
 - Size: `inc` already asks the server for fewer fields, and the flat model plus the
   database row stay small, holding only what the screens show.
+
+## Part 3 — A Cubit for the people list
+
+**Retry keeps the seed and pull to refresh changes it. Why is that the right behaviour for each?**
+
+- Retry answers "the request failed, try the same thing again". The user did not ask for
+  different people, so the list after a retry must be the one they were about to see.
+  Keeping the seed also keeps paging consistent: page 2 still continues page 1.
+- Pull to refresh means "show me something new". With the same seed the API would return
+  exactly the same people, so refresh would look broken. A new seed
+  (`DateTime.now().millisecondsSinceEpoch`) gives a new random set and starts again at
+  page 1.
+
+**Lab 11 needed a second request for details and this lab does not. What in the two APIs explains the difference?**
+
+The Lab 11 API (dummyjson) has a "get one by id" endpoint (`/products/{id}`), so the list
+only needed a summary of each item and the details screen fetched the full record by id
+with its own request. randomuser.me has no "get by id"
+endpoint at all, and every list response already contains the complete person (name,
+email, phone, location, dob, pictures, ...). So the `Person` from the list already holds
+everything the details screen shows, and it is simply passed to the screen.
