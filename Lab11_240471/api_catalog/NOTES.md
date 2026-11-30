@@ -115,7 +115,18 @@ For the demo set `t15SearchDelay` in `lib/bloc/search_bloc.dart` to
 `Duration(seconds: 3)`, search **phone**, then immediately **laptop**, and put it
 back to `null` afterwards.
 
-> **TODO:** record what you saw on the phone.
+**What we saw** (web build in Chrome, live DummyJSON, delay 3 s):
+
+| Time after submitting "phone" | Screen |
+| --- | --- |
+| ~0.5 s | Field "phone", spinner |
+| ~1.0 s — "laptop" submitted | Field "laptop", spinner |
+| ~4.4 s — the phone answer arrives over the network | nothing changes |
+| ~6.5 s and ~10.5 s | Field "laptop", only the 5 laptop results: Apple MacBook Pro 14 Inch Space Grey, Asus Zenbook Pro Dual Screen Laptop, Huawei Matebook X Pro, Lenovo Yoga 920, New DELL XPS 13 9300 Laptop |
+
+The phone results never appeared, not even briefly. The same run against the
+live API from a test logged `4 ms SearchLoading` and then only
+`4419 ms Results: Apple MacBook Pro 14 Inch … New DELL XPS 13 9300 Laptop`.
 
 Expected and proven in `test/search_bloc_test.dart` ("restartable: a slow
 "phone" is cancelled by "laptop""): the spinner stays up, then only the laptop
