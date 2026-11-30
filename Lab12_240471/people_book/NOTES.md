@@ -41,3 +41,22 @@ determines the result, and filters like `gender` are ignored when a seed is give
 when the list ends or show "20 of N" — the generator has no end. So "Load more" just asks
 for `page + 1` with the same seed and can always be shown; the label can only show how
 many people are loaded so far (e.g. "Load more (20 shown)").
+
+## Part 2 — Models and the API service
+
+**`coordinates.latitude` arrives as `"-69.8246"`. What happens with `as double`? What is the right call?**
+
+`as double` is a cast, not a conversion. The value is a `String`, so it throws at runtime:
+`type 'String' is not a subtype of type 'double' in type cast`. The right call is to parse
+it: `double.parse(value)`. `Person._toDouble` also accepts a `num` in case the API ever
+sends a real number, and turns anything else into a `FormatException`, which `PeopleApi`
+reports as an `ApiException`.
+
+**The response also contains `login.password` and its hashes. Your model ignores them. Why is ignoring every key you do not need the right default?**
+
+- Safety: passwords, salts and hashes are secrets. A key the model never reads cannot be
+  logged, shown or saved to the database in Part 5 by mistake.
+- Robustness: every key you read is one more place the app can crash when the API changes
+  a type or drops a field. Unused keys can change without breaking the app.
+- Size: `inc` already asks the server for fewer fields, and the flat model plus the
+  database row stay small, holding only what the screens show.
