@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motion_lab/demos/animated_list_demo.dart';
 import 'package:motion_lab/demos/explicit_demo.dart';
+import 'package:motion_lab/demos/hero_demo.dart';
 import 'package:motion_lab/demos/implicit_demo.dart';
 import 'package:motion_lab/demos/staggered_demo.dart';
 import 'package:motion_lab/main.dart';
@@ -84,6 +86,34 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.getSize(box).width, 200);
+    });
+  });
+
+  group('Part 4 · Hero and animated list (T15)', () {
+    testWidgets('an added item appears, then leaves when deleted',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: AnimatedListDemo()));
+      expect(find.text('Item 4'), findsNothing);
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pump(); // let insertItem reach the list
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Item 4'), findsOneWidget);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.delete).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Item 4'), findsNothing);
+    });
+
+    testWidgets('tapping a box flies it to the detail route', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: HeroDemo()));
+      expect(find.text('box-0'), findsNothing);
+
+      await tester.tap(find.text('Red'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('box-0'), findsOneWidget); // the detail app bar
     });
   });
 }

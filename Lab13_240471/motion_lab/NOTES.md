@@ -149,3 +149,62 @@ subtree only.
 The physics demo is the deliberate exception: it *does* use `setState` inside `addListener`, because
 the value it changes (`_dragAlignment`) is also written by the drag handlers, so the State has to
 own it either way.
+
+## Part 4 — Hero, Material motion and animated lists
+
+**Two Heroes with the same tag.**
+Nothing happens while the screen sits still — the first build raises no error at all. The
+`FlutterError` is thrown **the moment the flight starts**, i.e. on the `Navigator.push` that would
+animate them (reproduced in a test):
+
+```
+There are multiple heroes that share the same tag within a subtree.
+Within each subtree for which heroes are to be animated (i.e. a PageRoute subtree), each Hero must
+have a unique non-null tag.
+In this case, multiple heroes had the following tag: dup
+```
+
+The rule is one tag per route subtree, because the tag is the only thing `Hero` has to decide which
+widget on the old route pairs with which on the new one. That is why the demo uses two families of
+tags, `box-$i` for the colour and `title-$i` for the label, instead of one tag for both.
+
+**Why `removeItem` needs a builder.**
+Because the two parties disagree on purpose. Your `_items` list drops the element immediately — it
+has to, or the next `insertItem`/`removeItem` index would be wrong — while `AnimatedList` still has
+to paint that row for the 300 ms it spends fading and shrinking. The list cannot call the normal
+`itemBuilder` for it: that builder works by index into `_items`, and the element is no longer there,
+so the index would return the wrong row or throw a range error. So `removeItem` asks you to build
+the departing row one last time, from the value you kept in a local variable. In the shopping list
+that same builder is where `removing: true` swaps the ✕ button for the text `removing…`, which is
+exactly how the figure shows a row on its way out.
+
+**`FadeThroughTransition` or `SharedAxisTransition`.**
+`SharedAxisTransition` is the one that says two screens are **next to each other in space**: both
+the outgoing and incoming child slide along one axis and fade, so the user reads it as travelling
+along a line. `FadeThroughTransition` deliberately has no direction — the old child fades out and
+the new one fades in and scales up slightly, which says "unrelated content, no spatial relationship".
+
+In this app: `FadeThroughTransition` switches the `NavigationBar` destinations (Inbox, Starred,
+Onboarding are peers with no order), and `SharedAxisTransition` with
+`SharedAxisTransitionType.horizontal` drives the three-step onboarding, where Back and Next really
+are a line the user moves along — `reverse: _reverse` makes Back run the motion the other way.
+
+**T14 · the same screen with `AnimatedGrid`.**
+Four changes, all in `ShoppingGridDemo`:
+
+1. `GlobalKey<AnimatedListState>` becomes `GlobalKey<AnimatedGridState>`; `insertItem` and
+   `removeItem` keep the same signatures.
+2. `AnimatedGrid` requires a `gridDelegate` —
+   `SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2)` for the two columns.
+3. `SizeTransition` had to go. A grid cell's size is fixed by the delegate, so shrinking its height
+   does nothing useful; the cell uses `ScaleTransition` + `FadeTransition` instead.
+4. The row layout (`ListTile` with a trailing button) became a square cell (`Column` in a `Card`),
+   because a cell is roughly as tall as it is wide.
+
+The data handling did not change at all: change the list first, then tell the widget, with the same
+index.
+
+**One thing worth recording.** Both `AnimatedList` and `AnimatedGrid` must stay in the tree even
+while the list is empty. Swapping them out for the "Nothing to buy yet" message disposes the state
+the `GlobalKey` points at, and the first Add then crashes on `_listKey.currentState!`. The empty
+message is drawn in a `Stack` above the list instead.
