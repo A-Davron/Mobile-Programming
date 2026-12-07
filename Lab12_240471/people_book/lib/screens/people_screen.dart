@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../cubit/people_cubit.dart';
+import '../cubit/settings_cubit.dart';
 import 'details_screen.dart';
 import 'favourites_screen.dart';
 import 'settings_screen.dart';
@@ -30,12 +31,19 @@ class PeopleScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: BlocBuilder<PeopleCubit, PeopleState>(
-        builder: (context, state) => switch (state) {
-          PeopleLoading() => const Center(child: CircularProgressIndicator()),
-          PeopleError(:final message) => _ErrorView(message: message),
-          PeopleLoaded() => _PeopleList(state: state),
-        },
+      // T14 · page size or nationality changed, so the list is loaded again.
+      body: BlocListener<SettingsCubit, Settings>(
+        listenWhen: (previous, current) =>
+            previous.pageSize != current.pageSize ||
+            previous.nationalities.join(',') != current.nationalities.join(','),
+        listener: (context, _) => context.read<PeopleCubit>().load(),
+        child: BlocBuilder<PeopleCubit, PeopleState>(
+          builder: (context, state) => switch (state) {
+            PeopleLoading() => const Center(child: CircularProgressIndicator()),
+            PeopleError(:final message) => _ErrorView(message: message),
+            PeopleLoaded() => _PeopleList(state: state),
+          },
+        ),
       ),
     );
   }

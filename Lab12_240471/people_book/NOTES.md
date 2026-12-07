@@ -81,3 +81,56 @@ with its own request. randomuser.me has no "get by id"
 endpoint at all, and every list response already contains the complete person (name,
 email, phone, location, dob, pictures, ...). So the `Person` from the list already holds
 everything the details screen shows, and it is simply passed to the screen.
+
+## Part 4 — Settings with shared_preferences
+
+**What belongs in shared_preferences and what does not.**
+
+| Value | Belongs? | Reason |
+| --- | --- | --- |
+| The theme (`darkMode`) | **Yes** | One boolean, needed synchronously before the first frame is built, and harmless if someone reads it. |
+| A login token | **No** | `shared_preferences` is a plain file with no encryption — on Android it is readable XML, and it can end up in a cloud backup. A credential belongs in `flutter_secure_storage` (Keystore / Keychain). |
+| 500 favourite people | **No** | Structured records that must be searched, counted, sorted and updated one at a time. Preferences have no queries: the whole list would have to be encoded, rewritten and re-parsed on every single change. That is SQLite's job. |
+| The last seed | **Yes** | One short string, read once at startup, with a sensible default if it is missing. |
+
+**Misspelling the key in one getter only.**
+The compiler says nothing — a key is just a `String`, and `'page_siz'` is as valid as `'page_size'`.
+What the user sees depends on which side is wrong: the setter writes `page_size` while the getter
+reads `page_siz`, finds nothing, and falls back to the default. So the setting appears to work until
+the screen is rebuilt from the store, and after a restart it is always back to 20. Nothing is logged
+and nothing throws; the value is simply written to one key and read from another. That is exactly
+why the keys here are `static const` fields — a typo in a constant *name* is a compile error.
+
+**Where the values are stored.**
+On Android: `/data/data/<applicationId>/shared_prefs/FlutterSharedPreferences.xml` — the file name
+comes from `SHARED_PREFERENCES_NAME = "FlutterSharedPreferences"` in the plugin. It is plain XML,
+one element per value, typed by tag. Every key is written with the plugin's prefix, `flutter.`
+(`_prefix = 'flutter.'` in `shared_preferences_legacy.dart`), so the four keys of this app appear as:
+
+```xml
+<boolean name="flutter.dark_mode" value="true" />
+<int name="flutter.page_size" value="50" />
+<string name="flutter.seed">mxdi3jem</string>
+<set name="flutter.nationalities">…</set>   <!-- a List<String> -->
+```
+
+On iOS the same values land in `NSUserDefaults`, in
+`Library/Preferences/<bundle id>.plist`, with the same `flutter.` prefix.
+
+**Uninstall, then install again.**
+Everything is gone: the theme is back to light, the page size to 20, no nationalities are selected
+and a brand-new seed is generated on the first read, so the app shows a different set of people.
+Uninstalling removes the whole app data directory, and the preferences file with it. (The one
+exception is Android Auto Backup, which can restore `shared_prefs` from the cloud on reinstall —
+another reason not to keep a token there.)
+
+**What changed in the list.** `PeopleCubit` now takes the `SettingsStore`. `load()` sends the stored
+page size and nationalities and the saved seed; `refresh()` writes a new seed before loading, so the
+new people survive a restart too. Verified with a `MockClient` that records the URL:
+
+```
+https://randomuser.me/api/1.4/?seed=mxdi3jem&page=1&results=50&inc=…&nat=us%2Cgb
+```
+
+and the same seed, page size and nationalities come back from a second `SettingsStore` built after
+a simulated restart.

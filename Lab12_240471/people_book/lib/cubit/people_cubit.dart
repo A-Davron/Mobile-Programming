@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../data/people_api.dart';
+import '../data/settings_store.dart';
 import '../models/person.dart';
 
 sealed class PeopleState {
@@ -30,17 +31,23 @@ final class PeopleLoaded extends PeopleState {
 }
 
 class PeopleCubit extends Cubit<PeopleState> {
-  PeopleCubit(this._api) : super(const PeopleLoading());
+  PeopleCubit(this._api, this._settings) : super(const PeopleLoading());
   final PeopleApi _api;
 
-  /// The seed of the current list. Retry reuses it, refresh replaces it.
-  String _seed = 'lab12';
+  /// T14 · page size, nationalities and the seed all come from the store.
+  final SettingsStore _settings;
 
+  /// Retry reuses the saved seed; refresh saves a new one before loading.
   Future<void> load({String? seed}) async {
-    _seed = seed ?? _seed;
+    if (seed != null) await _settings.setSeed(seed);
+    final currentSeed = _settings.seed;
     emit(const PeopleLoading());
     try {
-      final page = await _api.getPeople(seed: _seed);
+      final page = await _api.getPeople(
+        seed: currentSeed,
+        results: _settings.pageSize,
+        nats: _settings.nationalities,
+      );
       if (isClosed) return;
       emit(PeopleLoaded(page.people, seed: page.seed, page: page.page));
     } on ApiException catch (e) {
@@ -48,9 +55,8 @@ class PeopleCubit extends Cubit<PeopleState> {
     }
   }
 
-  /// Pull to refresh: a new seed means a new set of people.
-  Future<void> refresh() =>
-      load(seed: DateTime.now().millisecondsSinceEpoch.toString());
+  /// Pull to refresh: a new seed means a new set of people, and it is saved.
+  Future<void> refresh() => load(seed: SettingsStore.newSeed());
 
   Future<void> loadMore() async {
     final current = state;
@@ -67,6 +73,8 @@ class PeopleCubit extends Cubit<PeopleState> {
       final next = await _api.getPeople(
         seed: current.seed,
         page: current.page + 1,
+        results: _settings.pageSize,
+        nats: _settings.nationalities,
       );
       if (isClosed) return;
       emit(
