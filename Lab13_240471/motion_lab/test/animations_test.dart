@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motion_lab/demos/animated_list_demo.dart';
 import 'package:motion_lab/demos/explicit_demo.dart';
+import 'package:motion_lab/demos/custom_demo.dart';
 import 'package:motion_lab/demos/hero_demo.dart';
+import 'package:motion_lab/widgets/ring_painter.dart';
+import 'package:motion_lab/widgets/wave_painter.dart';
 import 'package:motion_lab/demos/implicit_demo.dart';
 import 'package:motion_lab/demos/staggered_demo.dart';
 import 'package:motion_lab/main.dart';
@@ -114,6 +117,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('box-0'), findsOneWidget); // the detail app bar
+    });
+  });
+
+  group('Part 5 · custom painting (T20)', () {
+    test('RingPainter repaints only when the sweep changed', () {
+      expect(RingPainter(0.5).shouldRepaint(RingPainter(0.5)), isFalse);
+      expect(RingPainter(0.5).shouldRepaint(RingPainter(0.75)), isTrue);
+    });
+
+    testWidgets('CustomDemo paints a wave for a second without errors',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: CustomDemo()));
+
+      // The controller repeats forever, so pump frames instead of settling.
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.takeException(), isNull);
+
+      final painters = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.painter);
+      expect(painters.whereType<WavePainter>(), isNotEmpty);
     });
   });
 }

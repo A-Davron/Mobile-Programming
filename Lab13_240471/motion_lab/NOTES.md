@@ -7,8 +7,10 @@ Each part of the lab sheet replaces one `Placeholder` in `HomeScreen.demos` with
 
 | File | Source | Licence |
 | --- | --- | --- |
-| `assets/lottie/…` | *(added in Part 5)* | *(added in Part 5)* |
-| `assets/rive/…` | *(added in Part 5)* | *(added in Part 5)* |
+| `assets/lottie/like_button.json` | "Like Button" on LottieFiles, <https://lottiefiles.com/free-animation/like-button-ax754LrkZ0>, creator listed on that page as Bilal Naseer. Downloaded as dotLottie from `https://assets-v2.lottiefiles.com/a/ea177132-a4a2-11ee-a0b7-2786277bf488/BIkRThbZMk.lottie`; the `.lottie` is a zip, and `animations/68b92849-….json` inside it is the file committed here. | **Lottie Simple License (FL 9.12.2020)**, as stated on the animation's page: free to use, including commercially, without attribution. |
+| `assets/rive/skills.riv` | Rive's own public sample, `https://cdn.rive.app/animations/skills.riv`, the file used in Rive's Flutter documentation for state-machine inputs. | Rive publishes it on its own CDN for use with the runtimes; Rive states that **Community and Marketplace files are shared under CC BY 4.0** (<https://rive.app/docs/community/community-overview>). Rive publishes no separate licence text for the CDN samples, so credit is given to Rive here. |
+
+Both files were downloaded on 7 December 2026.
 
 ## Part 1 — Setup and the ten types
 
@@ -208,3 +210,57 @@ index.
 while the list is empty. Swapping them out for the "Nothing to buy yet" message disposes the state
 the `GlobalKey` points at, and the first Add then crashes on `_listKey.currentState!`. The empty
 message is drawn in a `Stack` above the list instead.
+
+## Part 5 — Custom and designer-made animations
+
+**Removing `super(repaint: progress)`.**
+The wave freezes — and so do the three dots, which use the same trick. The painter still exists and
+`progress.value` still changes 60 times a second, but nothing asks the canvas to be painted again,
+so the last frame stays on screen.
+
+Setting `shouldRepaint` to `true` does not fix it, because the two do completely different jobs.
+`shouldRepaint` is only consulted when the **widget** is rebuilt with a *new painter object*; it
+answers "this is a different painter, must I repaint?". Frames produced by an animation never pass
+through it. `repaint:` is the listener: `CustomPainter` subscribes to that `Listenable` and marks
+itself dirty on every tick. No listener, no ticks, no repaint — whatever `shouldRepaint` returns.
+
+Measured with a counting painter over 30 frames:
+
+| painter | paints after first build | paints after 30 frames |
+| --- | --- | --- |
+| `super(repaint: progress)` | 1 | 31 |
+| no `repaint:`, `shouldRepaint => true` | 1 | 1 |
+
+**`fr`, `ip` and `op` in the Lottie JSON.**
+`assets/lottie/like_button.json` has `"fr": 30`, `"ip": 0`, `"op": 41` — frame rate 30 fps, in-point
+frame 0, out-point frame 41. Length = (op − ip) / fr = 41 / 30 = **1.3667 s**.
+
+`composition.duration` reports `0:00:01.366000`, and `composition.endFrame` is 40.99. The tiny
+difference is because the out-point is the first frame *after* the animation, so the last drawn
+frame is 40.99, and 40.99 / 30 = 1.366 s. That is why the duration has to be read in `onLoaded`:
+only the JSON knows these three numbers, and `AnimationController` has no duration until it is told.
+
+**One thing a Rive state machine can do that a Lottie file cannot.**
+React to the app at runtime. A state machine has typed **inputs** — booleans, numbers and triggers —
+and it decides on its own which state to be in and blends between them. In `designer_demo.dart` the
+`Level` number input of the `Designer's Test` state machine is set to 0, 1 or 2 from three Flutter
+buttons, and the file animates between the three skill levels, including the transition from
+whatever state it was already in. A Lottie file is a fixed timeline: the most it can do is be
+played, reversed, scrubbed or cut into segments. Any "logic" has to live in Dart, and there is no
+blending between two arbitrary points.
+
+**When a `CustomPainter` beats a Lottie file.**
+
+* **File size.** `like_button.json` is 28 KB and `skills.riv` is 77 KB, both shipped in the app
+  bundle. `RingPainter` and `DotsPainter` together are about 80 lines of Dart and add nothing to the
+  assets.
+* **Theme colours.** A painter is handed the colours at build time, so it can take
+  `Theme.of(context).colorScheme.primary` and follow light and dark mode or a brand palette for
+  free. Colours in a Lottie or Rive file are baked in by the designer; changing them means editing
+  the file, a value delegate, or a Rive colour input.
+* **Drawing from data.** The ring's sweep *is* a number from the app — 0.75 here, but just as easily
+  a download percentage; `DotsPainter` draws `count` dots from a loop. A designer file has a fixed
+  number of shapes and no idea what the data is.
+
+The other way round: anything illustrated — a character, a confetti burst, hand-drawn easing — is
+far cheaper to receive as a file than to reproduce with `Path` and `Canvas`.
