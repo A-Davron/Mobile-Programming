@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/person.dart';
+import 'favourite_star.dart';
 
 class PersonTile extends StatelessWidget {
   const PersonTile({super.key, required this.person, this.onTap});
@@ -30,6 +31,8 @@ class PersonTile extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
       subtitle: Text('${person.city}, ${person.country} · ${person.nat}'),
+      // T18 · star straight from the list.
+      trailing: FavouriteStar(person: person),
     );
   }
 }

@@ -134,3 +134,132 @@ https://randomuser.me/api/1.4/?seed=mxdi3jem&page=1&results=50&inc=…&nat=us%2C
 
 and the same seed, page size and nationalities come back from a second `SettingsStore` built after
 a simulated restart.
+
+## Part 5 — Favourites in SQLite
+
+**T16 · the SQLite type for each new column.**
+
+| Field | Column | SQLite type | Why |
+| --- | --- | --- | --- |
+| `birthday` | `birthday` | **INTEGER** (`millisecondsSinceEpoch`) | SQLite has no date type. An integer sorts and compares correctly in SQL (`WHERE birthday < ?`, `ORDER BY birthday`) and needs no parsing on the way out. ISO-8601 `TEXT` would also sort correctly and be readable in a database viewer, but every read would cost a `DateTime.parse`. |
+| `latitude`, `longitude` | same | `REAL` | They are already doubles after `fromJson`; `REAL` keeps them that way. |
+| `idValue` | `id_value` | `TEXT` (nullable, no `NOT NULL`) | Some nationalities send `null`, and `Person.idValue` is `String?`. |
+
+**Interpolating the search text instead of using `whereArgs`.**
+Searching for `O'Brien` with the text pasted into the SQL string throws immediately:
+
+```
+DatabaseException(ffi sqlite_error 1: SqliteException(1): while preparing statement,
+near "Brien": syntax error, SQL logic error (code 1)
+Causing statement: SELECT * FROM t WHERE last_name LIKE '%O'Brien%'
+```
+
+The apostrophe closes the string literal, so the rest of the name becomes SQL that means nothing.
+With `where: 'last_name LIKE ?'` and `whereArgs: ['%O\'Brien%']` the same search returns the one
+matching row (checked in `favourites_db_test.dart`). The difference is *when* the value is seen:
+`?` is a placeholder in a statement that SQLite prepares first, and the value is bound to it
+afterwards as data. It is never parsed as SQL, whatever characters it contains. The crash here is
+the harmless outcome; the dangerous one is a value crafted to end the statement and start another
+(`'; DROP TABLE favourites; --`), which is SQL injection.
+
+**`no such column` after T16 on a phone that already had the database.**
+`onCreate` runs **only when the database file does not exist**. A phone that used the app before T16
+already has a `favourites` table created from the old `CREATE TABLE`, and editing that text changes
+nothing for it — SQLite never re-runs it. The code then inserts `birthday`, `latitude`, `longitude`
+and `id_value`, and the table has no such columns.
+
+Two ways to fix it:
+
+1. **Uninstall the app, or delete the database file.** Correct schema, but it throws away every
+   favourite the user saved. Fine on your own development phone, never acceptable for an app that
+   real users have installed.
+2. **Raise `version` and add an `onUpgrade`** that runs `ALTER TABLE favourites ADD COLUMN …` for
+   each new column. Existing rows are kept, the new columns start as `NULL`, and new installs get
+   the whole thing from `onCreate`.
+
+Only the second is acceptable for released software, and it is what T19 does for `note`: version 2,
+`ALTER TABLE favourites ADD COLUMN note TEXT` in `onUpgrade`, and the column added to `onCreate` as
+well. The test `T19 · a version 1 database gains the note column, keeping its rows` builds a real
+version 1 file, reopens it with `FavouritesDb.open`, and proves the old row is still there and can
+be given a note.
+
+**Why the table stores the whole person and not only the uuid.**
+Because the API cannot give the person back. `randomuser.me` has no endpoint that returns one person
+by id — a `uuid` is only meaningful inside the response that produced it, and asking again with the
+same seed returns the same *list*, not that one person. So a table of uuids would be useless the
+moment the app is offline, and the favourites screen has to work in airplane mode. Storing the whole
+row also means the screen needs no network at all: name, city, nationality and age come straight out
+of SQLite, and only the photo (a URL) needs a connection.
+
+**`SELECT nat, COUNT(*) FROM favourites GROUP BY nat`.**
+Run from App Inspection in Android Studio against the database on the device. Paste your own result
+here after starring a few people — it looks like this (the shape, from a local run of the same
+query):
+
+```
+nat | COUNT(*)
+----+---------
+DE  | 1
+GB  | 3
+US  | 2
+```
+
+## Checkpoint questions
+
+**1 · One person, from the response to a favourites row and back after a restart.**
+
+| Step | Type | File |
+| --- | --- | --- |
+| Bytes arrive over HTTPS | `http.Response`, `body` as `String` | `lib/data/people_api.dart` (`_get`) |
+| Decoded | `Map<String, dynamic>` | `lib/data/people_api.dart` (`jsonDecode`) |
+| One element of `results` parsed by hand | `Person` | `lib/models/person.dart` (`Person.fromJson`) |
+| The page wrapper around the list | `PeoplePage` | `lib/models/people_page.dart` |
+| Held as state for the screen | `PeopleLoaded` | `lib/cubit/people_cubit.dart` |
+| Starred: flattened to a row | `Map<String, Object?>` | `lib/models/person.dart` (`toMap`) |
+| Written | one row in `favourites` | `lib/data/favourites_db.dart` (`add`, `ConflictAlgorithm.replace`) |
+| **Restart, no network** — read back | `Map<String, Object?>` from `query` | `lib/data/favourites_db.dart` (`all`) |
+| Rebuilt | `Person` | `lib/models/person.dart` (`Person.fromMap`) |
+| State again | `FavouritesLoaded` | `lib/cubit/favourites_cubit.dart` |
+| On screen | `ListTile` | `lib/screens/favourites_screen.dart` |
+
+The network step never happens the second time: nothing in that chain after `add` needs it, except
+the photo URL, which fails to load and falls back to an icon.
+
+**2 · Three places for data.**
+
+* **The network** — the people themselves. They are generated on request and would be stale, huge
+  and pointless to keep: the whole point is a fresh page per seed. It cannot go in preferences (too
+  big, no structure) or in SQLite (it would be a cache of data nobody asked to keep).
+* **shared_preferences** — the four settings (`dark_mode`, `page_size`, `nationalities`, `seed`).
+  Small, read synchronously before the first frame. They do not belong in SQLite, which would mean
+  opening a database and awaiting a query before the first frame could be drawn, and they cannot
+  live on the network, which has nowhere to put them.
+* **SQLite** — the favourites. Structured records that are counted, searched with `LIKE`, sorted by
+  `saved_at` and updated one column at a time. In preferences they would be one giant encoded blob,
+  rewritten in full on every star; on the network they do not exist at all.
+
+**3 · What `seed` and `page` do together, and why the seed is saved.**
+`seed` picks *which* random people the API generates, and `page` picks which slice of that same
+endless list is returned. Together they make paging stable: with one seed, page 1 and page 2 never
+overlap and never repeat, so Load more really appends. Change the seed and you get a different set
+of people from page 1 onwards. The seed is saved in `shared_preferences` so a restart shows the same
+list the user was looking at, so Retry after an error reloads the *same* people, and so the page
+numbers continue to mean something. Refresh is the one place that deliberately writes a new seed.
+
+**4 · `onCreate` against `onUpgrade`.**
+`onCreate` runs exactly once per installation, when the database file does not exist yet, and gets
+the current `version`. `onUpgrade` runs when the file exists but its stored version is lower than the
+one passed to `openDatabase`; it receives `oldVersion` and `newVersion` and must bring the schema
+forward step by step. If the answer to a schema change is "reinstall the app", the user loses every
+favourite and every note they saved, plus the settings in `shared_preferences` — all of their data,
+to avoid writing one `ALTER TABLE`.
+
+**5 · Why `?` and why constant keys.**
+Every value in a query goes through `?` so SQLite prepares the statement first and binds the value
+afterwards as data. It prevents SQL injection, and the crash shown above (`near "Brien": syntax
+error`) is the mild version of the same bug — any value containing a quote breaks or rewrites the
+statement.
+
+Preference keys are `static const` because a key is only a string: a misspelled literal compiles
+fine, writes to one key and reads from another, and the setting silently falls back to its default
+after every restart. A misspelled constant *name* is a compile error instead.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/person.dart';
+import 'widgets/favourite_star.dart';
 
 class DetailsScreen extends StatelessWidget {
   const DetailsScreen({super.key, required this.person});
@@ -13,7 +14,10 @@ class DetailsScreen extends StatelessWidget {
     final birthday =
         '${b.year}-${_two(b.month)}-${_two(b.day)} (age ${person.age})';
     return Scaffold(
-      appBar: AppBar(title: Text(person.fullName)),
+      appBar: AppBar(
+        title: Text(person.fullName),
+        actions: [FavouriteStar(person: person)],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

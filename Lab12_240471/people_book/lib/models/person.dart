@@ -67,6 +67,48 @@ class Person {
     );
   }
 
+  /// Part 5 · one flat row, snake_case columns. SQLite has only NULL,
+  /// INTEGER, REAL, TEXT and BLOB: no bool, no DateTime.
+  Map<String, Object?> toMap() => {
+    'uuid': uuid,
+    'first_name': firstName,
+    'last_name': lastName,
+    'email': email,
+    'phone': phone,
+    'city': city,
+    'country': country,
+    'postcode': postcode,
+    'nat': nat,
+    'age': age,
+    'thumbnail': thumbnail,
+    'picture': picture,
+    // T16 · birthday as INTEGER: epoch milliseconds, so it sorts and
+    // compares in SQL without parsing.
+    'birthday': birthday.millisecondsSinceEpoch,
+    'latitude': latitude, // REAL
+    'longitude': longitude, // REAL
+    'id_value': idValue, // TEXT, nullable
+  };
+
+  factory Person.fromMap(Map<String, Object?> row) => Person(
+    uuid: row['uuid'] as String,
+    firstName: row['first_name'] as String,
+    lastName: row['last_name'] as String,
+    email: row['email'] as String,
+    phone: row['phone'] as String,
+    city: row['city'] as String,
+    country: row['country'] as String,
+    postcode: row['postcode'] as String,
+    nat: row['nat'] as String,
+    age: row['age'] as int,
+    thumbnail: row['thumbnail'] as String,
+    picture: row['picture'] as String,
+    birthday: DateTime.fromMillisecondsSinceEpoch(row['birthday'] as int),
+    latitude: row['latitude'] as double,
+    longitude: row['longitude'] as double,
+    idValue: row['id_value'] as String?,
+  );
+
   static double _toDouble(Object? value) => switch (value) {
     final num n => n.toDouble(),
     final String s => double.parse(s),
