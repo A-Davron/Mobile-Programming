@@ -1,23 +1,89 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motion_lab/demos/explicit_demo.dart';
+import 'package:motion_lab/demos/implicit_demo.dart';
+import 'package:motion_lab/demos/staggered_demo.dart';
 import 'package:motion_lab/main.dart';
 
 void main() {
-  testWidgets('home list shows the ten demo entries', (tester) async {
-    await tester.pumpWidget(const MotionLabApp());
+  group('Part 1 · home list', () {
+    testWidgets('home list shows the ten demo entries', (tester) async {
+      await tester.pumpWidget(const MotionLabApp());
 
-    expect(find.text('Motion Lab'), findsOneWidget);
-    expect(find.byType(ListTile), findsNWidgets(10));
-    expect(find.text('1 · Tween'), findsOneWidget);
-    expect(find.text('4 · Implicit'), findsOneWidget);
+      expect(find.text('Motion Lab'), findsOneWidget);
+      expect(find.byType(ListTile), findsNWidgets(10));
+      expect(find.text('1 · Tween'), findsOneWidget);
+      expect(find.text('4 · Implicit'), findsOneWidget);
+    });
+
+    testWidgets('tapping an entry pushes its demo screen', (tester) async {
+      await tester.pumpWidget(const MotionLabApp());
+
+      await tester.tap(find.text('1 · Tween'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tween animation'), findsOneWidget);
+    });
   });
 
-  testWidgets('tapping an entry pushes its demo screen', (tester) async {
-    await tester.pumpWidget(const MotionLabApp());
+  group('Part 2 · implicit animations (T7)', () {
+    testWidgets('the box is mid-flight at 300 ms and 220 wide once settled',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: ImplicitDemo()));
+      final box = find.byKey(const ValueKey('box'));
+      expect(tester.getSize(box).width, 100);
 
-    await tester.tap(find.text('1 · Tween'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pump(); // start the animation
+      await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Tween animation'), findsOneWidget);
+      final midWidth = tester.getSize(box).width;
+      expect(midWidth, greaterThan(100));
+      expect(midWidth, lessThan(220));
+
+      await tester.pumpAndSettle();
+      expect(tester.getSize(box).width, 220);
+    });
+
+    testWidgets('the FadeTransition inside AnimatedOpacity reaches 1.0',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: ImplicitDemo()));
+      final fade = find.descendant(
+        of: find.byType(AnimatedOpacity),
+        matching: find.byType(FadeTransition),
+      );
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 0.2);
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 1.0);
+    });
+  });
+
+  group('Part 3 · explicit and staggered (T11)', () {
+    testWidgets('the controller reads 50 % one second into two', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: ExplicitDemo()));
+
+      await tester.tap(find.text('Forward'));
+      await tester.pump(); // start the controller
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('50 %'), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(find.text('100 %'), findsOneWidget);
+    });
+
+    testWidgets('the staggered box ends 200 wide', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: StaggeredDemo()));
+      final box = find.byKey(const ValueKey('staggered-box'));
+      expect(tester.getSize(box).width, 50);
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(box).width, 200);
+    });
   });
 }
