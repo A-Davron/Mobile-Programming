@@ -264,3 +264,92 @@ blending between two arbitrary points.
 
 The other way round: anything illustrated — a character, a confetti burst, hand-drawn easing — is
 far cheaper to receive as a file than to reproduce with `Path` and `Canvas`.
+
+## Checkpoint questions
+
+**1 · One frame of the explicit demo, from the screen refresh to the rotated logo.**
+
+| Step | Object | Where it is created |
+| --- | --- | --- |
+| The screen is ready for a new frame | the platform's vsync signal, handed to `SchedulerBinding` | Flutter framework |
+| The frame callback fires | `Ticker`, created through `SingleTickerProviderStateMixin` and passed to the controller as `vsync: this` | `lib/demos/explicit_demo.dart`, `_ExplicitDemoState` |
+| Elapsed time becomes a number from 0 to 1 | `AnimationController` (`_controller`, 2 s, linear in time) | `lib/demos/explicit_demo.dart`, field initialiser |
+| That linear value is reshaped | `CurvedAnimation(parent: _controller, curve: Curves.easeInOut)` → `_turns` | `lib/demos/explicit_demo.dart`, field initialiser |
+| The listener on `_turns` marks its element dirty | `RotationTransition` (an `AnimatedWidget`) | `lib/demos/explicit_demo.dart`, `build` |
+| Only that subtree rebuilds, producing a new matrix | `RenderTransform` (the render object under `Transform.rotate`) | Flutter framework |
+| The layer tree is painted and sent to the GPU | `TransformLayer` | Flutter framework |
+
+The `Scaffold`, the app bar and the five buttons are not rebuilt at any point: the only things listening
+to the animation are `RotationTransition` and the two `AnimatedBuilder`s.
+
+**2 · Implicit or explicit, one demo each.**
+
+*Implicit* — `ImplicitDemo` (`lib/demos/implicit_demo.dart`). One `_big` flag drives an
+`AnimatedContainer`, `AnimatedOpacity`, `AnimatedPadding`, `AnimatedAlign` and
+`AnimatedDefaultTextStyle`. The screen only ever needs to go from the current look to a new look, it
+never has to reverse, repeat or scrub, and it must handle being interrupted halfway — which an
+implicit widget does by itself, starting from whatever value is on screen.
+
+*Explicit* — `ExplicitDemo` (`lib/demos/explicit_demo.dart`). Forward, reverse, repeat, stop and a
+slider that sets `_controller.value` by hand. None of that is possible without owning the controller,
+and the percentage text and the status line both need the raw value.
+
+Switch from implicit to explicit as soon as you need to control *when* and *how far*: a loop, a
+reverse on a second tap, a scrub, a status listener, or several properties on one shared timeline
+(the staggered demo). Switch the other way when all of that machinery exists only to move one widget
+from A to B — the dispose, the ticker and the `AnimatedBuilder` are then pure cost.
+
+**3 · What a `Tween` decides and what a `Curve` decides.**
+The `Tween` decides *which values*: it maps 0 → `begin` and 1 → `end` and interpolates between them,
+in whatever type it is (`double`, `Color`, `BorderRadius`, `Offset`). The `Curve` decides *how fast*:
+it maps the controller's linear time 0 → 1 onto a different 0 → 1, so the same two endpoints are
+reached on a different schedule.
+
+For `Tween<double>(begin: 100, end: 200)` at half the duration (measured, not estimated):
+
+| Curve | `transform(0.5)` | Value |
+| --- | --- | --- |
+| `Curves.linear` | 0.5000 | **150.00** |
+| `Curves.easeIn` | 0.3164 | **131.64** |
+| `Curves.easeOut` | 0.6836 | 168.36 |
+
+So with `easeIn` the value is **smaller** — 131.64 against 150. `easeIn` starts slowly and
+accelerates, so at the halfway point in *time* it has covered less than half the *distance*; it makes
+up the rest in the second half.
+
+**4 · What `Hero` needs, and what `AnimatedList` needs.**
+
+`Hero` needs a **matching `tag` on both routes**, and that tag must be unique within each route
+subtree. Flutter looks up the tag on the route being pushed and on the one below it, and flies the
+widget between the two rectangles. Without a match there is no error and no flight — the widget
+simply appears in its new place, which looks like an ordinary page transition and is easy to
+misdiagnose. With two Heroes sharing one tag on the same screen there *is* an error, thrown as the
+flight starts: `There are multiple heroes that share the same tag within a subtree.`
+
+`AnimatedList` needs its **own item count kept in step with your data**: change the list first, then
+call `insertItem` or `removeItem` with the same index, reaching its state through the
+`GlobalKey<AnimatedListState>`. It never reads your list; it only counts. Let the two drift and the
+list builds the wrong row or throws a range error, because `itemBuilder` indexes into data that no
+longer has that many elements. A second trap, found while building the shopping list: taking the
+`AnimatedList` out of the tree for an empty state disposes the state the key points at, and the next
+insert crashes on `_listKey.currentState!`.
+
+**5 · Why dispose, and why `vsync`.**
+
+**Dispose** because an `AnimationController` owns a `Ticker`, and a ticker is registered with
+`SchedulerBinding` to be called on every frame. If the `State` goes away while the ticker still runs,
+nothing unregisters it: in release it keeps receiving frames and holding the closure, the state and
+whatever that captures — a leak that grows each time the screen is opened. In debug the framework
+catches it for you:
+
+```
+_ExplicitDemoState#9e69e(ticker active) was disposed with an active Ticker.
+… The Ticker must be disposed before calling super.dispose().
+```
+
+**`vsync`** because the ticker has to come from something that knows whether this widget is visible.
+The `TickerProvider` gives the controller a ticker tied to this `State`'s position in the tree, which
+lets Flutter **mute** it when the screen is covered or the route is inactive. Without it, every
+animation in every pushed-away screen would keep computing frames and draining the battery, and
+`repeat()` on a hidden screen would run forever. It also ties the ticker's lifetime to the `State`,
+which is what makes the dispose error above possible in the first place.
